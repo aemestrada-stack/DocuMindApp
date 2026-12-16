@@ -24,16 +24,19 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Instalar dependencias del sistema y Buildozer
+      - name: Instalar dependencias del sistema y Buildozer (master)
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential git zip unzip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo6 cmake libffi-dev libssl-dev
           pip install --upgrade pip
-          pip install buildozer cython==0.29.36 virtualenv
+          pip install git+https://github.com/kivy/buildozer.git@master cython==0.29.36 virtualenv
 
-      - name: Instalar Android SDK Build-Tools 34.0.0 (con aidl)
+      - name: Preparar Android SDK Build-Tools 34.0.0 y rutas
         run: |
           yes | sudo /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/local/lib/android/sdk "build-tools;34.0.0" "platforms;android-33" "platform-tools"
+          sudo mkdir -p /usr/local/lib/android/sdk/tools/bin
+          sudo ln -sf /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager /usr/local/lib/android/sdk/tools/bin/sdkmanager
+          sudo ln -sf /usr/local/lib/android/sdk/cmdline-tools/latest/bin/avdmanager /usr/local/lib/android/sdk/tools/bin/avdmanager
           sudo chmod -R 777 /usr/local/lib/android/sdk
 
       - name: Compilar APK con Buildozer
