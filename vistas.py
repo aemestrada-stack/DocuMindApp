@@ -1,6 +1,9 @@
 import os
 import shutil
-import cv2
+try:
+    import cv2
+except ImportError:
+    cv2 = None
 from kivy.clock import Clock
 from kivy.graphics.texture import Texture
 from kivy.uix.image import Image
@@ -643,7 +646,7 @@ class MainTabsScreen(MDScreen):
             self.detener_camara()
 
     def actualizar_frame_camara(self, dt):
-        if self.cap and self.cap.isOpened():
+            if cv2 is not None and self.cap and self.cap.isOpened():
             ret, frame = self.cap.read()
             if ret:
                 self.ultimo_frame = frame
