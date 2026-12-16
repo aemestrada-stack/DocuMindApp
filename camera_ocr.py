@@ -1,9 +1,15 @@
 import os
-import cv2
-import numpy as np
 from kivy.utils import platform
 
 os.environ["OPENCV_LOG_LEVEL"] = "SILENT"
+
+# Importación segura de OpenCV y NumPy (opcionales en Android ligero)
+try:
+    import cv2
+    import numpy as np
+except ImportError:
+    cv2 = None
+    np = None
 
 # Carga segura del motor OCR (evita que la app cierre si onnxruntime no está en ARM64)
 ocr_engine = None
@@ -16,6 +22,9 @@ except Exception:
 
 def abrir_camara():
     """Abre la cámara según el sistema operativo."""
+    if cv2 is None or np is None:
+        return None
+
     if platform == "win":
         cap = cv2.VideoCapture(0, cv2.CAP_MSMF)
     else:
@@ -51,7 +60,7 @@ def extraer_texto_de_frame(frame):
 
 
 def extraer_texto_de_pdf(ruta_pdf):
-    """Extrae texto de un archivo PDF (funciona 100% en Android y PC)."""
+    """Extrae texto de un archivo PDF (funciona en Android y PC)."""
     try:
         from pypdf import PdfReader
     except ImportError:
@@ -70,8 +79,8 @@ def extraer_texto_de_pdf(ruta_pdf):
         if len(texto_completo) >= 15:
             return True, texto_completo
 
-        # Respaldo OCR si el PDF contiene imágenes escaneadas
-        if ocr_engine is not None:
+        # Respaldo OCR si el PDF contiene imágenes escaneadas y OpenCV/OCR están disponibles
+        if ocr_engine is not None and cv2 is not None and np is not None:
             texto_ocr_paginas = []
             for pagina in lector.pages:
                 for imagen_obj in getattr(pagina, "images", []):
@@ -98,6 +107,9 @@ def extraer_texto_de_archivo(ruta_archivo):
     extension = os.path.splitext(ruta_archivo)[1].lower()
     if extension == ".pdf":
         return extraer_texto_de_pdf(ruta_archivo)
+
+    if cv2 is None:
+        return False, "En este dispositivo sube un archivo PDF o pega el texto directamente."
 
     img = cv2.imread(ruta_archivo)
     if img is None:
