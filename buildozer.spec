@@ -13,7 +13,7 @@ fullscreen = 0
 
 android.permissions = CAMERA,READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES
 android.api = 33
-android.minapi = 21
+android.minapi = 24
 android.ndk = 27b
 android.sdk_path = /usr/local/lib/android/sdk
 android.ndk_path = /usr/local/lib/android/sdk/ndk/27.3.13750724
