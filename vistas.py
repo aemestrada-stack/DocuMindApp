@@ -647,14 +647,14 @@ class MainTabsScreen(MDScreen):
 
     def actualizar_frame_camara(self, dt):
             if cv2 is not None and self.cap and self.cap.isOpened():
-            ret, frame = self.cap.read()
-            if ret:
-                self.ultimo_frame = frame
-                frame_volteado = cv2.flip(frame, 0)
-                buffer = frame_volteado.tobytes()
-                textura = Texture.create(size=(frame.shape[1], frame.shape[0]), colorfmt="bgr")
-                textura.blit_buffer(buffer, colorfmt="bgr", bufferfmt="ubyte")
-                self.img_camara.texture = textura
+                ret, frame = self.cap.read()
+                if ret:
+                    self.ultimo_frame = frame
+                    frame_volteado = cv2.flip(frame, 0)
+                    buffer = frame_volteado.tobytes()
+                    textura = Texture.create(size=(frame.shape[1], frame.shape[0]), colorfmt="bgr")
+                    textura.blit_buffer(buffer, colorfmt="bgr", bufferfmt="ubyte")
+                    self.img_camara.texture = textura
 
     def capturar_y_procesar_ocr(self, *args):
         if self.ultimo_frame is None:
