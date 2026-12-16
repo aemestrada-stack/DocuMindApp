@@ -31,9 +31,9 @@ jobs:
           pip install --upgrade pip
           pip install git+https://github.com/kivy/buildozer.git@master cython==0.29.36 virtualenv
 
-      - name: Preparar Android SDK Build-Tools 34.0.0 y rutas
+      - name: Preparar Android SDK Build-Tools 34.0.0, NDK 25b y rutas
         run: |
-          yes | sudo /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/local/lib/android/sdk "build-tools;34.0.0" "platforms;android-33" "platform-tools"
+          yes | sudo /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/local/lib/android/sdk "build-tools;34.0.0" "platforms;android-33" "platform-tools" "ndk;25.2.9519653"
           sudo mkdir -p /usr/local/lib/android/sdk/tools/bin
           sudo ln -sf /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager /usr/local/lib/android/sdk/tools/bin/sdkmanager
           sudo ln -sf /usr/local/lib/android/sdk/cmdline-tools/latest/bin/avdmanager /usr/local/lib/android/sdk/tools/bin/avdmanager
