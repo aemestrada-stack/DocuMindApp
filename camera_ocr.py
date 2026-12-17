@@ -8,8 +8,7 @@ except ImportError:
 
 from pypdf import PdfReader
 
-# Reemplaza "helloworld" por la clave gratuita que te llegó a tu correo
-OCR_SPACE_API_KEY = "helloworld"
+OCR_SPACE_API_KEY = "K8600955368481588957"
 
 
 def abrir_camara():
