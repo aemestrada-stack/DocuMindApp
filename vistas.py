@@ -1,11 +1,14 @@
 import os
 import shutil
+
 try:
     import cv2
 except ImportError:
     cv2 = None
+
 from kivy.clock import Clock
 from kivy.graphics.texture import Texture
+from kivy.uix.camera import Camera
 from kivy.uix.image import Image
 from kivy.utils import platform
 from kivymd.app import MDApp
@@ -26,6 +29,10 @@ from kivymd.uix.dialog import MDDialog
 from kivymd.uix.filemanager import MDFileManager
 from kivymd.uix.fitimage import FitImage
 
+if platform == "android":
+    from android.permissions import request_permissions, Permission
+    from android.storage import primary_external_storage_path
+
 from auth_views import LoginScreen, RegisterScreen
 from database import (
     obtener_datos_usuario_actual,
@@ -38,7 +45,6 @@ from database import (
 from processor import procesar_documento
 from camera_ocr import abrir_camara, extraer_texto_de_frame, extraer_texto_de_archivo
 
-# Paleta: Teal Esmeralda + Ámbar + Soporte Claro/Oscuro
 TEAL = "#0D9488"
 TEAL_DARK = (0.05, 0.45, 0.42, 1)
 TEAL_SOFT = (0.85, 0.96, 0.94, 1)
@@ -80,8 +86,6 @@ def solicitar_permisos_android():
     """Solicita permisos de cámara y almacenamiento en Android."""
     if platform == "android":
         try:
-            from android.permissions import request_permissions, Permission 
-            
             permisos = [
                 Permission.CAMERA,
                 Permission.READ_EXTERNAL_STORAGE,
@@ -95,7 +99,7 @@ def solicitar_permisos_android():
 
 
 def seleccionar_archivo_dispositivo(titulo, filtros_tk, ext_kivy, callback_exito):
-    """Abre el explorador nativo en escritorio o MDFileManager en Android."""
+    """Abre el explorador nativo en escritorio o el selector nativo de Android (plyer)."""
     if platform != "android":
         try:
             import tkinter as tk
@@ -107,6 +111,19 @@ def seleccionar_archivo_dispositivo(titulo, filtros_tk, ext_kivy, callback_exito
             root.destroy()
             if ruta:
                 callback_exito(ruta)
+            return
+        except Exception:
+            pass
+
+    if platform == "android":
+        try:
+            from plyer import filechooser
+
+            def al_seleccionar_android(seleccion):
+                if seleccion:
+                    Clock.schedule_once(lambda dt: callback_exito(seleccion[0]))
+
+            filechooser.open_file(on_selection=al_seleccionar_android)
             return
         except Exception:
             pass
@@ -123,7 +140,14 @@ def seleccionar_archivo_dispositivo(titulo, filtros_tk, ext_kivy, callback_exito
         if os.path.isfile(ruta):
             callback_exito(ruta)
 
-    ruta_inicial = "/storage/emulated/0" if (platform == "android" and os.path.exists("/storage/emulated/0")) else os.path.expanduser("~")
+    if platform == "android":
+        try:
+            ruta_inicial = primary_external_storage_path()
+        except Exception:
+            ruta_inicial = "/storage/emulated/0"
+    else:
+        ruta_inicial = os.path.expanduser("~")
+
     gestor = MDFileManager(
         exit_manager=cerrar_gestor,
         select_path=al_elegir,
@@ -223,6 +247,7 @@ class MainTabsScreen(MDScreen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.cap = None
+        self.camara_android = None
         self.evento_reloj = None
         self.ultimo_frame = None
         self.tarjetas_dinamicas = []
@@ -240,7 +265,16 @@ class MainTabsScreen(MDScreen):
         body_home, _ = crear_vista_base(tab_home, "DocuMind")
         self.fondos_pantallas.append(tab_home)
 
-        hero = MDCard(orientation="horizontal", size_hint_y=None, height="94dp", padding=16, spacing=14, radius=[20], elevation=2, md_bg_color=TEAL_DARK)
+        hero = MDCard(
+            orientation="horizontal",
+            size_hint_y=None,
+            height="94dp",
+            padding=16,
+            spacing=14,
+            radius=[20],
+            elevation=2,
+            md_bg_color=TEAL_DARK
+        )
         badge_hero, _ = crear_badge_centrado("brain", (1, 1, 1, 1), (1, 1, 1, 0.18), "52dp", "28sp", 16)
         hero.add_widget(badge_hero)
 
@@ -283,7 +317,7 @@ class MainTabsScreen(MDScreen):
             on_release=lambda x: self.nav.switch_tab("tab_scan")
         ))
 
-        # --- PESTAÑA 2: ESCANEAR / SUBIR FOTO O PDF ---
+        # --- PESTAÑA 2: ESCANEAR ---
         tab_scan = MDBottomNavigationItem(name="tab_scan", text="Escanear", icon="camera-iris")
         body_scan, _ = crear_vista_base(
             tab_scan,
@@ -306,12 +340,12 @@ class MainTabsScreen(MDScreen):
         )
         self.tarjetas_dinamicas.append(self.scan_card)
 
-        visor_rel = MDRelativeLayout()
+        self.visor_rel = MDRelativeLayout()
         visor_fondo = MDCard(radius=[16], elevation=0, md_bg_color=(0.08, 0.11, 0.17, 1))
-        visor_rel.add_widget(visor_fondo)
+        self.visor_rel.add_widget(visor_fondo)
 
         self.img_camara = Image(allow_stretch=True, keep_ratio=True, opacity=0)
-        visor_rel.add_widget(self.img_camara)
+        self.visor_rel.add_widget(self.img_camara)
 
         self.placeholder_cam = MDBoxLayout(
             orientation="vertical",
@@ -344,8 +378,8 @@ class MainTabsScreen(MDScreen):
             height="32dp"
         )
         self.placeholder_cam.add_widget(self.lbl_visor_sub)
-        visor_rel.add_widget(self.placeholder_cam)
-        self.scan_card.add_widget(visor_rel)
+        self.visor_rel.add_widget(self.placeholder_cam)
+        self.scan_card.add_widget(self.visor_rel)
 
         fila_cam = MDBoxLayout(orientation="horizontal", spacing=8, size_hint_y=None, height="40dp")
         self.btn_subir_archivo = MDRaisedButton(
@@ -623,10 +657,32 @@ class MainTabsScreen(MDScreen):
 
         self.nav.panel_color = card_bg
 
-    # --- LÓGICA DE CÁMARA INTEGRADA EN KIVY ---
+    # --- LÓGICA DE CÁMARA INTEGRADA EN KIVY (ANDROID NATIVO + PC OPENCV) ---
     def alternar_camara(self, *args):
+        solicitar_permisos_android()
+
+        # Modo Android: usa el widget nativo Camera de Kivy
+        if platform == "android":
+            if self.camara_android is None:
+                try:
+                    self.camara_android = Camera(play=True, resolution=(640, 480))
+                    self.visor_rel.add_widget(self.camara_android)
+                    self.input_texto.error = False
+                    self.placeholder_cam.opacity = 0
+                    self.img_camara.opacity = 0
+                    self.btn_toggle_cam.text = "APAGAR"
+                    self.btn_toggle_cam.md_bg_color = ROSE
+                    self.btn_capturar.disabled = False
+                except Exception:
+                    self.camara_android = None
+                    self.input_texto.error = True
+                    self.input_texto.helper_text = "No se pudo abrir la cámara en Android. Verifica los permisos."
+            else:
+                self.detener_camara()
+            return
+
+        # Modo PC: usa OpenCV
         if self.cap is None:
-            solicitar_permisos_android()
             self.cap = abrir_camara()
             if not self.cap or not self.cap.isOpened():
                 self.cap = None
@@ -646,24 +702,31 @@ class MainTabsScreen(MDScreen):
             self.detener_camara()
 
     def actualizar_frame_camara(self, dt):
-            if cv2 is not None and self.cap and self.cap.isOpened():
-                ret, frame = self.cap.read()
-                if ret:
-                    self.ultimo_frame = frame
-                    frame_volteado = cv2.flip(frame, 0)
-                    buffer = frame_volteado.tobytes()
-                    textura = Texture.create(size=(frame.shape[1], frame.shape[0]), colorfmt="bgr")
-                    textura.blit_buffer(buffer, colorfmt="bgr", bufferfmt="ubyte")
-                    self.img_camara.texture = textura
+        if cv2 is not None and self.cap and self.cap.isOpened():
+            ret, frame = self.cap.read()
+            if ret:
+                self.ultimo_frame = frame
+                frame_volteado = cv2.flip(frame, 0)
+                buffer = frame_volteado.tobytes()
+                textura = Texture.create(size=(frame.shape[1], frame.shape[0]), colorfmt="bgr")
+                textura.blit_buffer(buffer, colorfmt="bgr", bufferfmt="ubyte")
+                self.img_camara.texture = textura
 
     def capturar_y_procesar_ocr(self, *args):
-        if self.ultimo_frame is None:
-            return
+        if platform == "android" and self.camara_android is not None:
+            app = MDApp.get_running_app()
+            carpeta = app.user_data_dir if (app and app.user_data_dir) else os.getcwd()
+            ruta_captura = os.path.join(carpeta, "captura_temp.png")
+            self.camara_android.export_to_png(ruta_captura)
+            self.detener_camara()
+            exito, resultado = extraer_texto_de_archivo(ruta_captura)
+        else:
+            if self.ultimo_frame is None:
+                return
+            frame_a_leer = self.ultimo_frame.copy()
+            self.detener_camara()
+            exito, resultado = extraer_texto_de_frame(frame_a_leer)
 
-        frame_a_leer = self.ultimo_frame.copy()
-        self.detener_camara()
-
-        exito, resultado = extraer_texto_de_frame(frame_a_leer)
         if exito:
             self.input_texto.error = False
             self.input_texto.text = resultado
@@ -678,6 +741,11 @@ class MainTabsScreen(MDScreen):
         if self.cap:
             self.cap.release()
             self.cap = None
+        if self.camara_android is not None:
+            self.camara_android.play = False
+            if self.camara_android.parent:
+                self.visor_rel.remove_widget(self.camara_android)
+            self.camara_android = None
         self.ultimo_frame = None
         self.img_camara.texture = None
         self.img_camara.opacity = 0
@@ -712,6 +780,7 @@ class MainTabsScreen(MDScreen):
 
     # --- LÓGICA GENERAL DE LA VISTA ---
     def on_pre_enter(self):
+        solicitar_permisos_android()
         self.aplicar_colores_tema()
         self.actualizar_interfaz()
 
