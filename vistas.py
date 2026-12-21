@@ -1,5 +1,6 @@
 import os
 import shutil
+import threading
 
 try:
     import cv2
@@ -115,45 +116,85 @@ def seleccionar_archivo_dispositivo(titulo, filtros_tk, ext_kivy, callback_exito
         except Exception:
             pass
 
-    if platform == "android":
-        try:
-            from plyer import filechooser
+    def mostrar_aviso(titulo_dlg, mensaje):
+        def _abrir(dt):
+            MDDialog(title=titulo_dlg, text=str(mensaje)).open()
+        Clock.schedule_once(_abrir, 0)
 
-            def al_seleccionar_android(seleccion):
-                if seleccion:
-                    Clock.schedule_once(lambda dt: callback_exito(seleccion[0]))
-
-            filechooser.open_file(on_selection=al_seleccionar_android)
+    def entregar_ruta(ruta_raw):
+        if not ruta_raw:
+            mostrar_aviso("Aviso", "No se recibió ningún archivo del selector.")
             return
-        except Exception:
-            pass
 
-    solicitar_permisos_android()
-    gestor = None
+        ruta_str = str(ruta_raw)
 
-    def cerrar_gestor(*args):
-        if gestor:
-            gestor.close()
+        # Si Android / HyperOS devuelve una URI content://, copiarla con Java InputStream
+        if ruta_str.startswith("content://"):
+            try:
+                from jnius import autoclass
+                PythonActivity = autoclass("org.kivy.android.PythonActivity")
+                Uri = autoclass("android.net.Uri")
+                context = PythonActivity.mActivity
+                uri = Uri.parse(ruta_str)
+                resolver = context.getContentResolver()
+                stream = resolver.openInputStream(uri)
+                if stream is None:
+                    mostrar_aviso("Error PDF", "Android no permitió abrir el archivo (stream nulo).")
+                    return
 
-    def al_elegir(ruta):
-        cerrar_gestor()
-        if os.path.isfile(ruta):
-            callback_exito(ruta)
+                app = MDApp.get_running_app()
+                carpeta = app.user_data_dir if (app and app.user_data_dir) else os.getcwd()
+                os.makedirs(carpeta, exist_ok=True)
 
-    if platform == "android":
-        try:
-            ruta_inicial = primary_external_storage_path()
-        except Exception:
-            ruta_inicial = "/storage/emulated/0"
-    else:
-        ruta_inicial = os.path.expanduser("~")
+                mime = (resolver.getType(uri) or "").lower()
+                if "png" in mime:
+                    ext = ".png"
+                elif "jpeg" in mime or "jpg" in mime:
+                    ext = ".jpg"
+                elif "pdf" in mime:
+                    ext = ".pdf"
+                else:
+                    ext = ".pdf" if "pdf" in ruta_str.lower() else ".png"
 
-    gestor = MDFileManager(
-        exit_manager=cerrar_gestor,
-        select_path=al_elegir,
-        ext=ext_kivy
-    )
-    gestor.show(ruta_inicial)
+                destino = os.path.join(carpeta, f"documento_subido{ext}")
+
+                # Lectura segura via Java ByteArrayOutputStream
+                ByteArrayOutputStream = autoclass("java.io.ByteArrayOutputStream")
+                FileOutputStream = autoclass("java.io.FileOutputStream")
+                baos = ByteArrayOutputStream()
+                while True:
+                    b = stream.read()
+                    if b == -1:
+                        break
+                    baos.write(b)
+                stream.close()
+
+                fos = FileOutputStream(destino)
+                fos.write(baos.toByteArray())
+                fos.flush()
+                fos.close()
+
+                ruta_str = destino
+            except Exception as e:
+                mostrar_aviso("Error copiando PDF", f"{e}\n\nURI: {ruta_str}")
+                return
+
+        if os.path.isfile(ruta_str):
+            callback_exito(ruta_str)
+        else:
+            mostrar_aviso("Ruta no encontrada", f"No se pudo acceder a:\n{ruta_str}")
+
+    try:
+        from plyer import filechooser
+
+        def al_seleccionar_android(seleccion):
+            if seleccion:
+                Clock.schedule_once(lambda dt: entregar_ruta(seleccion[0]), 0.1)
+
+        filechooser.open_file(on_selection=al_seleccionar_android)
+        return
+    except Exception as e:
+        mostrar_aviso("Error del selector", str(e))
 
 
 def crear_badge_centrado(icono, color_icono, color_fondo, tamano_caja="46dp", tamano_icono="24sp", radio=14):
@@ -571,30 +612,45 @@ class MainTabsScreen(MDScreen):
         )
 
     def procesar_archivo_subido(self, ruta):
-        nombre_archivo = os.path.basename(ruta)
-        nombre_sin_ext, ext = os.path.splitext(nombre_archivo)
+        try:
+            nombre_archivo = os.path.basename(ruta)
+            nombre_sin_ext, ext = os.path.splitext(nombre_archivo)
 
-        exito, resultado = extraer_texto_de_archivo(ruta)
-        if exito:
-            self.input_texto.error = False
-            self.input_texto.text = resultado
-            if not self.input_titulo.text.strip():
-                self.input_titulo.text = nombre_sin_ext.replace("_", " ").replace("-", " ").title()
+            self.lbl_visor_titulo.text = "Procesando archivo..."
+            self.lbl_visor_sub.text = "Extrayendo texto, espera un momento."
 
-            if ext.lower() == ".pdf":
-                self.img_camara.opacity = 0
-                self.placeholder_cam.opacity = 1
-                self.icono_visor_scan.icon = "file-pdf-box"
-                self.lbl_visor_titulo.text = f"PDF Cargado: {nombre_archivo}"
-                self.lbl_visor_sub.text = "Texto extraído correctamente. Revisa abajo y genera tu resumen."
+            exito, resultado = extraer_texto_de_archivo(ruta)
+            if exito:
+                self.input_texto.error = False
+                self.input_texto.text = resultado
+                if not self.input_titulo.text.strip():
+                    self.input_titulo.text = nombre_sin_ext.replace("_", " ").replace("-", " ").title()
+
+                if ext.lower() == ".pdf":
+                    self.img_camara.opacity = 0
+                    self.placeholder_cam.opacity = 1
+                    self.icono_visor_scan.icon = "file-pdf-box"
+                    self.lbl_visor_titulo.text = f"PDF Cargado: {nombre_archivo}"
+                    self.lbl_visor_sub.text = "Texto extraído correctamente. Revisa abajo y genera tu resumen."
+                else:
+                    self.placeholder_cam.opacity = 0
+                    self.img_camara.source = ruta
+                    self.img_camara.reload()
+                    self.img_camara.opacity = 1
             else:
-                self.placeholder_cam.opacity = 0
-                self.img_camara.source = ruta
-                self.img_camara.reload()
-                self.img_camara.opacity = 1
-        else:
+                self.input_texto.error = True
+                self.input_texto.helper_text = str(resultado)
+                MDDialog(
+                    title="Aviso al leer archivo",
+                    text=str(resultado),
+                ).open()
+        except Exception as e:
             self.input_texto.error = True
-            self.input_texto.helper_text = resultado
+            self.input_texto.helper_text = f"Error: {e}"
+            MDDialog(
+                title="Error al procesar archivo",
+                text=str(e),
+            ).open()
 
     # --- ELIMINAR DOCUMENTOS DEL HISTORIAL ---
     def borrar_un_documento(self, indice_real):
@@ -713,26 +769,69 @@ class MainTabsScreen(MDScreen):
                 self.img_camara.texture = textura
 
     def capturar_y_procesar_ocr(self, *args):
+        def _procesar_en_segundo_plano(ruta_img=None, frame_cv=None):
+            if ruta_img is not None:
+                exito, resultado = extraer_texto_de_archivo(ruta_img)
+            else:
+                exito, resultado = extraer_texto_de_frame(frame_cv)
+
+            def _actualizar_ui(dt):
+                if exito:
+                    self.input_texto.error = False
+                    self.input_texto.text = resultado
+                    self.lbl_visor_titulo.text = "Texto extraído"
+                    self.lbl_visor_sub.text = "Revisa el texto abajo y genera tu resumen."
+                else:
+                    self.input_texto.error = True
+                    self.input_texto.helper_text = str(resultado)
+                    self.lbl_visor_titulo.text = "No se pudo leer el texto"
+                    self.lbl_visor_sub.text = str(resultado)
+                    MDDialog(
+                        title="Aviso de escaneo OCR",
+                        text=str(resultado),
+                    ).open()
+
+            Clock.schedule_once(_actualizar_ui, 0)
+
         if platform == "android" and self.camara_android is not None:
             app = MDApp.get_running_app()
             carpeta = app.user_data_dir if (app and app.user_data_dir) else os.getcwd()
+            os.makedirs(carpeta, exist_ok=True)
             ruta_captura = os.path.join(carpeta, "captura_temp.png")
-            self.camara_android.export_to_png(ruta_captura)
+            try:
+                self.camara_android.export_to_png(ruta_captura)
+            except Exception as e:
+                self.detener_camara()
+                self.input_texto.error = True
+                self.input_texto.helper_text = f"No se pudo capturar: {e}"
+                return
+
             self.detener_camara()
-            exito, resultado = extraer_texto_de_archivo(ruta_captura)
+
+            if os.path.exists(ruta_captura):
+                self.placeholder_cam.opacity = 0
+                self.img_camara.source = ruta_captura
+                self.img_camara.reload()
+                self.img_camara.opacity = 1
+
+            self.lbl_visor_titulo.text = "Leyendo texto de la foto..."
+            self.lbl_visor_sub.text = "Procesando con OCR, espera unos segundos."
+            threading.Thread(
+                target=_procesar_en_segundo_plano,
+                kwargs={"ruta_img": ruta_captura},
+                daemon=True
+            ).start()
         else:
             if self.ultimo_frame is None:
                 return
             frame_a_leer = self.ultimo_frame.copy()
             self.detener_camara()
-            exito, resultado = extraer_texto_de_frame(frame_a_leer)
-
-        if exito:
-            self.input_texto.error = False
-            self.input_texto.text = resultado
-        else:
-            self.input_texto.error = True
-            self.input_texto.helper_text = resultado
+            self.lbl_visor_titulo.text = "Leyendo texto..."
+            threading.Thread(
+                target=_procesar_en_segundo_plano,
+                kwargs={"frame_cv": frame_a_leer},
+                daemon=True
+            ).start()
 
     def detener_camara(self):
         if self.evento_reloj:
