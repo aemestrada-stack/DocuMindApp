@@ -13,7 +13,6 @@ from database import registrar_usuario, verificar_login
 TEAL = "#0D9488"
 TEAL_DARK = (0.04, 0.36, 0.34, 1)
 TEAL_SOFT = (0.85, 0.96, 0.94, 1)
-AMBER = "#F59E0B"
 ROSE = "#F43F5E"
 BG_LIGHT = (0.94, 0.96, 0.98, 1)
 BG_DARK = (0.06, 0.09, 0.16, 1)
@@ -85,7 +84,7 @@ class LoginScreen(MDScreen):
         self.card = MDCard(
             orientation="vertical",
             padding=[20, 24, 20, 20],
-            spacing=16,
+            spacing=14,
             radius=[24],
             elevation=2,
             md_bg_color=CARD_LIGHT,
@@ -104,20 +103,17 @@ class LoginScreen(MDScreen):
         self.input_email = MDTextField(
             hint_text="Correo electrónico",
             icon_left="email-outline",
-            mode="fill",
-            fill_color_normal=(0.95, 0.97, 0.99, 1),
+            mode="rectangle",
             size_hint_y=None,
             height="56dp"
         )
 
-        # Fila para contraseña + botón de ver/ocultar bien alineado
         fila_pass = MDRelativeLayout(size_hint_y=None, height="56dp")
         self.input_pass = MDTextField(
             hint_text="Contraseña",
             icon_left="lock-outline",
             password=True,
-            mode="fill",
-            fill_color_normal=(0.95, 0.97, 0.99, 1),
+            mode="rectangle",
             size_hint=(1, None),
             height="56dp",
             pos_hint={"center_y": 0.5}
@@ -147,7 +143,6 @@ class LoginScreen(MDScreen):
             height="48dp",
             md_bg_color=TEAL,
             elevation=0,
-            radius=[14],
             on_release=self.intentar_login
         )
 
@@ -262,8 +257,7 @@ class RegisterScreen(MDScreen):
         self.input_nombre = MDTextField(
             hint_text="Nombre completo",
             icon_left="account-outline",
-            mode="fill",
-            fill_color_normal=(0.95, 0.97, 0.99, 1),
+            mode="rectangle",
             size_hint_y=None,
             height="56dp"
         )
@@ -271,8 +265,7 @@ class RegisterScreen(MDScreen):
         self.input_email = MDTextField(
             hint_text="Correo electrónico",
             icon_left="email-outline",
-            mode="fill",
-            fill_color_normal=(0.95, 0.97, 0.99, 1),
+            mode="rectangle",
             size_hint_y=None,
             height="56dp"
         )
@@ -282,8 +275,7 @@ class RegisterScreen(MDScreen):
             hint_text="Contraseña (mín. 4 caracteres)",
             icon_left="lock-outline",
             password=True,
-            mode="fill",
-            fill_color_normal=(0.95, 0.97, 0.99, 1),
+            mode="rectangle",
             size_hint=(1, None),
             height="56dp",
             pos_hint={"center_y": 0.5}
@@ -313,7 +305,6 @@ class RegisterScreen(MDScreen):
             height="48dp",
             md_bg_color=TEAL,
             elevation=0,
-            radius=[14],
             on_release=self.intentar_registro
         )
 
