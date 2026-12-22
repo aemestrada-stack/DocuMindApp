@@ -6,6 +6,8 @@ source.dir = .
 source.include_exts = py,png,jpg,jpeg,kv,atlas,json,ttf
 version = 1.0.0
 
+icon.filename = %(source.dir)s/icon.png
+
 requirements = python3,kivy==2.3.0,kivymd==1.2.0,pillow,pypdf,plyer,pyjnius,requests,certifi,android
 
 orientation = portrait
